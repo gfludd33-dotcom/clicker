@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Cyber Clicker</title>
+    <script src="https://telegram.org"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+        body {
+            margin: 0; padding: 20px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: radial-gradient(circle at top, #1e293b, #0f172a);
+            color: #fff;
+            display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+            height: 100vh; overflow: hidden;
+        }
+        .header { text-align: center; margin-top: 10px; }
+        .score-label { font-size: 14px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; }
+        .score { font-size: 48px; font-weight: 800; margin: 5px 0; text-shadow: 0 0 20px rgba(250, 204, 21, 0.4); }
+        
+        .coin-container { position: relative; display: flex; align-items: center; justify-content: center; }
+        .coin {
+            width: 220px; height: 220px; border-radius: 50%;
+            background: linear-gradient(145deg, #facc15, #ca8a04);
+            border: 8px solid #fef08a;
+            box-shadow: 0 15px 35px rgba(234, 179, 8, 0.35), inset 0 -8px 15px rgba(0,0,0,0.3);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 80px; cursor: pointer;
+            transition: transform 0.06s ease;
+        }
+        .coin.tapped { transform: scale(0.92); }
+
+        .float-text {
+            position: absolute; font-size: 28px; font-weight: bold; color: #fef08a;
+            pointer-events: none; animation: floatUp 0.8s ease-out forwards;
+            z-index: 10;
+        }
+        @keyframes floatUp {
+            0% { opacity: 1; transform: translateY(0) scale(1); }
+            100% { opacity: 0; transform: translateY(-90px) scale(1.2); }
+        }
+
+        .bottom-panel { width: 100%; max-width: 400px; }
+        .energy-bar-wrap { margin-bottom: 15px; }
+        .energy-text { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 5px; color: #cbd5e1; }
+        .energy-bg { width: 100%; height: 10px; background: #334155; border-radius: 10px; overflow: hidden; }
+        .energy-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #38bdf8, #818cf8); transition: width 0.2s; }
+
+        .upgrades { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .btn {
+            background: #1e293b; border: 1px solid #334155; color: #fff;
+            padding: 12px; border-radius: 14px; cursor: pointer; text-align: left;
+        }
+        .btn:active { background: #334155; }
+        .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .btn-title { font-weight: 700; font-size: 14px; display: block; }
+        .btn-cost { font-size: 12px; color: #facc15; margin-top: 4px; display: block; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="score-label" id="username">Баланс игрока</div>
+        <div class="score" id="score">0</div>
+    </div>
+
+    <div class="coin-container" id="coinWrap">
+        <div class="coin" id="coin">⚡</div>
+    </div>
+
+    <div class="bottom-panel">
+        <div class="energy-bar-wrap">
+            <div class="energy-text">
+                <span>⚡ Энергия</span>
+                <span id="energyLabel">500 / 500</span>
+            </div>
+            <div class="energy-bg"><div class="energy-fill" id="energyFill"></div></div>
+        </div>
+
+        <div class="upgrades">
+            <button class="btn" id="buyTap">
+                <span class="btn-title">👆 Мультитап (+1)</span>
+                <span class="btn-cost" id="tapCost">Цена: 50</span>
+            </button>
+            <button class="btn" id="buyAuto">
+                <span class="btn-title">🤖 Автокликер (+1/с)</span>
+                <span class="btn-cost" id="autoCost">Цена: 100</span>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const tg = window.Telegram?.WebApp;
+        if (tg) {
+            tg.ready();
+            tg.expand();
+            if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+            if (tg.initDataUnsafe?.user?.first_name) {
+                document.getElementById('username').innerText = "Игрок: " + tg.initDataUnsafe.user.first_name;
+            }
+        }
+
+        let state = JSON.parse(localStorage.getItem('clicker_save')) || {
+            score: 0, tapPower: 1, tapCost: 50,
+            autoPower: 0, autoCost: 100,
+            energy: 500, maxEnergy: 500
+        };
+
+        const scoreEl = document.getElementById('score');
+        const energyLabel = document.getElementById('energyLabel');
+        const energyFill = document.getElementById('energyFill');
+        const buyTapBtn = document.getElementById('buyTap');
+        const buyAutoBtn = document.getElementById('buyAuto');
+        const coinEl = document.getElementById('coin');
+
+        function updateUI() {
+            scoreEl.innerText = Math.floor(state.score).toLocaleString('ru-RU');
+            energyLabel.innerText = `${Math.floor(state.energy)} / ${state.maxEnergy}`;
+            energyFill.style.width = `${(state.energy / state.maxEnergy) * 100}%`;
+            document.getElementById('tapCost').innerText = `Цена: ${state.tapCost} (ур. ${state.tapPower})`;
+            document.getElementById('autoCost').innerText = `Цена: ${state.autoCost} (${state.autoPower}/с)`;
+            buyTapBtn.disabled = state.score < state.tapCost;
+            buyAutoBtn.disabled = state.score < state.autoCost;
+            localStorage.setItem('clicker_save', JSON.stringify(state));
+        }
+
+        function handleTap(x, y) {
+            if (state.energy < state.tapPower) return;
+            state.score += state.tapPower;
+            state.energy -= state.tapPower;
+
+            coinEl.classList.add('tapped');
+            setTimeout(() => coinEl.classList.remove('tapped'), 70);
+
+            if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+
+            const floatEl = document.createElement('div');
+            floatEl.className = 'float-text';
+            floatEl.innerText = `+${state.tapPower}`;
+            const rect = coinEl.getBoundingClientRect();
+            floatEl.style.left = `${x - rect.left}px`;
+            floatEl.style.top = `${y - rect.top}px`;
+            document.getElementById('coinWrap').appendChild(floatEl);
+            setTimeout(() => floatEl.remove(), 800);
+
+            updateUI();
+        }
+
+        // Поддержка и касаний пальцами (мультитач), и мыши
+        coinEl.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                handleTap(t.clientX, t.clientY);
+            }
+        }, { passive: false });
+
+        coinEl.addEventListener('mousedown', (e) => {
+            handleTap(e.clientX, e.clientY);
+        });
+
+        buyTapBtn.addEventListener('click', () => {
+            if (state.score >= state.tapCost) {
+                state.score -= state.tapCost;
+                state.tapPower += 1;
+                state.tapCost = Math.floor(state.tapCost * 1.8);
+                updateUI();
+            }
+        });
+
+        buyAutoBtn.addEventListener('click', () => {
+            if (state.score >= state.autoCost) {
+                state.score -= state.autoCost;
+                state.autoPower += 1;
+                state.autoCost = Math.floor(state.autoCost * 2);
+                updateUI();
+            }
+        });
+
+        setInterval(() => {
+            if (state.energy < state.maxEnergy) {
+                state.energy = Math.min(state.maxEnergy, state.energy + 3);
+            }
+            if (state.autoPower > 0) {
+                state.score += state.autoPower;
+            }
+            updateUI();
+        }, 1000);
+
+        updateUI();
+    </script>
+</body>
+</html>
